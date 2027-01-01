@@ -143,7 +143,7 @@ func (s *Server) record(results []Result, err error) {
 	if len(results) > 0 {
 		s.lastResults = append([]Result(nil), results...)
 		for _, r := range results {
-			slog.Info("Prefetch", "instance", r.Instance, "series", r.Series, "result", r.Reason, "episodes", r.Searched)
+			slog.Info("Prefetch", "instance", r.Instance, "series", r.Series, "result", r.Reason, "episodes", r.Searched, "searched_season", r.SearchedSeason)
 		}
 	}
 }
@@ -187,7 +187,7 @@ var page = template.Must(template.New("status").Parse(`<!doctype html>
 {{if .Checks}}<h2>Connection checks</h2><table><tr><th>Service</th><th>Result</th></tr>{{range .Checks}}<tr><td>{{.Service}}</td><td {{if not .OK}}class="error"{{end}}>{{.Message}}</td></tr>{{end}}</table><p>Connection checks are read-only.</p>{{end}}
 <p>Last session event: {{if .LastEvent}}{{.LastEvent}} (UTC){{else}}Waiting for playback{{end}}</p>
 {{if .LastError}}<p class="error">{{.LastError}}</p>{{end}}
-{{if .Results}}<h2>Recent results</h2><table><tr><th>Instance</th><th>Series</th><th>Result</th></tr>{{range .Results}}<tr><td>{{.Instance}}</td><td>{{.Series}}</td><td>{{.Reason}}{{if .Searched}} (episode IDs: {{.Searched}}){{end}}{{if .SearchedSlots}} (HolyArrs slot IDs: {{.SearchedSlots}}){{end}}</td></tr>{{end}}</table>{{end}}
+{{if .Results}}<h2>Recent results</h2><table><tr><th>Instance</th><th>Series</th><th>Result</th></tr>{{range .Results}}<tr><td>{{.Instance}}</td><td>{{.Series}}</td><td>{{.Reason}}{{if .SearchedSeason}} (season {{.SearchedSeason}}){{end}}{{if .Searched}} (episode IDs: {{.Searched}}){{end}}{{if .SearchedSlots}} (HolyArrs slot IDs: {{.SearchedSlots}}){{end}}</td></tr>{{end}}</table>{{end}}
 <p>Choose your backend and filters in Silo's plugin settings. The series must already exist in the selected library. Exclusions take precedence. Lists accept commas or one entry per line.</p></html>`))
 
 func (s *Server) Handle(ctx context.Context, req *pluginv1.HandleHTTPRequest) (*pluginv1.HandleHTTPResponse, error) {

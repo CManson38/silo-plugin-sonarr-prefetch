@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -40,6 +41,10 @@ type holySlot struct {
 	FileID       *int  `json:"file_id"`
 	FileMissing  bool  `json:"file_missing"`
 	KeepUpToDate *bool `json:"keep_up_to_date"`
+}
+
+func (s holySlot) needsFile() bool {
+	return s.ID > 0 && s.VersionID > 0 && (s.FileID == nil || s.FileMissing)
 }
 
 func (h HolyArrs) call(ctx context.Context, method, path string, body, out any) error {
@@ -103,6 +108,33 @@ func (h HolyArrs) Prefetch(ctx context.Context, session Session, cfg Config, now
 		byID[episode.ID] = episode
 		ordered = append(ordered, Episode{ID: episode.ID, Season: episode.Season, Number: episode.Number})
 	}
+	if cfg.Mode == ModeNextSeason {
+		next := nextSeasonAtFinale(ordered, session)
+		if len(next) == 0 {
+			result.Reason = "waiting for the finale and a known next season"
+			return result, nil
+		}
+		if !slices.ContainsFunc(next, func(e Episode) bool {
+			episode := byID[e.ID]
+			return !episode.Dropped && slices.ContainsFunc(episode.Slots, holySlot.needsFile)
+		}) {
+			result.Reason = "next season has no missing Versions"
+			return result, nil
+		}
+		season := next[0].Season
+		key := seasonSearchKey(result.Instance, title.ID, season)
+		if now.Sub(recent[key]) < searchCooldown {
+			result.Reason = "next season recently searched"
+			return result, nil
+		}
+		if err := h.call(ctx, "POST", titlePath+"/search", map[string]int{"season": season}, nil); err != nil {
+			return result, err
+		}
+		recent[key] = now
+		result.SearchedSeason = season
+		result.Reason = "next season search submitted"
+		return result, nil
+	}
 	window := Window(ordered, *session.SeasonNumber, *session.EpisodeNumber, cfg.EpisodesAhead)
 	var queued map[int]bool
 	for _, entry := range window {
@@ -113,7 +145,7 @@ func (h HolyArrs) Prefetch(ctx context.Context, session Session, cfg Config, now
 		monitored := false
 		searched := false
 		for _, slot := range episode.Slots {
-			if slot.ID <= 0 || slot.VersionID <= 0 || (slot.FileID != nil && !slot.FileMissing) {
+			if !slot.needsFile() {
 				continue
 			}
 			if (slot.KeepUpToDate == nil && !episode.KeepUpToDate) || (slot.KeepUpToDate != nil && !*slot.KeepUpToDate) {
@@ -124,7 +156,7 @@ func (h HolyArrs) Prefetch(ctx context.Context, session Session, cfg Config, now
 			}
 			monitored = true
 			key := "HolyArrs:" + strconv.Itoa(slot.ID)
-			if episode.AirDate == nil || episode.AirDate.After(now) || now.Sub(recent[key]) < 15*time.Minute {
+			if episode.AirDate == nil || episode.AirDate.After(now) || now.Sub(recent[key]) < searchCooldown {
 				continue
 			}
 			if queued == nil {

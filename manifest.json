@@ -41,7 +41,7 @@
       "title": "Prefetch settings",
       "description": "Silo session access, a download backend, and prefetch filters.",
       "required": true,
-      "json_schema": "{\"type\":\"object\",\"properties\":{\"enabled\":{\"type\":\"boolean\",\"default\":false},\"silo_api_key\":{\"type\":\"string\",\"minLength\":1},\"sonarr_url\":{\"type\":\"string\"},\"sonarr_api_key\":{\"type\":\"string\"},\"sonarr_4k_url\":{\"type\":\"string\"},\"sonarr_4k_api_key\":{\"type\":\"string\"},\"episodes_ahead\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100,\"default\":2},\"min_watched_percent\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":100,\"default\":10},\"include_users\":{\"type\":\"string\",\"default\":\"\"},\"exclude_users\":{\"type\":\"string\",\"default\":\"\"},\"include_tags\":{\"type\":\"string\",\"default\":\"\"},\"exclude_tags\":{\"type\":\"string\",\"default\":\"\"},\"use_holyarrs\":{\"type\":\"boolean\",\"default\":false},\"holyarrs_url\":{\"type\":\"string\"},\"holyarrs_api_key\":{\"type\":\"string\"}},\"required\":[\"silo_api_key\"],\"additionalProperties\":false}",
+      "json_schema": "{\"type\":\"object\",\"properties\":{\"enabled\":{\"type\":\"boolean\",\"default\":false},\"silo_api_key\":{\"type\":\"string\",\"minLength\":1},\"sonarr_url\":{\"type\":\"string\"},\"sonarr_api_key\":{\"type\":\"string\"},\"sonarr_4k_url\":{\"type\":\"string\"},\"sonarr_4k_api_key\":{\"type\":\"string\"},\"prefetch_mode\":{\"type\":\"string\",\"enum\":[\"episodes_ahead\",\"next_season\"],\"default\":\"episodes_ahead\"},\"episodes_ahead\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100,\"default\":2},\"min_watched_percent\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":100,\"default\":10},\"include_users\":{\"type\":\"string\",\"default\":\"\"},\"exclude_users\":{\"type\":\"string\",\"default\":\"\"},\"include_tags\":{\"type\":\"string\",\"default\":\"\"},\"exclude_tags\":{\"type\":\"string\",\"default\":\"\"},\"use_holyarrs\":{\"type\":\"boolean\",\"default\":false},\"holyarrs_url\":{\"type\":\"string\"},\"holyarrs_api_key\":{\"type\":\"string\"}},\"required\":[\"silo_api_key\"],\"additionalProperties\":false}",
       "admin_form": {
         "fields": [
           {
@@ -106,11 +106,33 @@
             "secret": true
           },
           {
+            "key": "prefetch_mode",
+            "label": "Prefetch mode",
+            "control": "ADMIN_FORM_CONTROL_SELECT",
+            "default_value": "episodes_ahead",
+            "options": [
+              {
+                "value": "episodes_ahead",
+                "label": "Keep X episodes ahead"
+              },
+              {
+                "value": "next_season",
+                "label": "Search the entire next season when at the finale"
+              }
+            ]
+          },
+          {
             "key": "episodes_ahead",
             "label": "Episodes ahead",
-            "description": "Next N episodes after the playing episode, including episodes with files already present in Sonarr. Continues into the next season; skips specials.",
+            "description": "Counts the next episodes, including those already available. Continues into the next season and skips specials.",
             "control": "ADMIN_FORM_CONTROL_NUMBER",
             "default_value": 2,
+            "show_when": [
+              {
+                "field": "prefetch_mode",
+                "equals": ["episodes_ahead"]
+              }
+            ],
             "validation": {
               "has_min": true,
               "min": 1,
@@ -121,7 +143,7 @@
           {
             "key": "min_watched_percent",
             "label": "Minimum playback progress (%)",
-            "description": "Wait until the current episode reaches this percentage before monitoring or searching upcoming episodes. Default 10 waits until 10% progress. 0 triggers immediately. Resuming or seeking past the threshold qualifies; unknown duration waits when this is above 0.",
+            "description": "Playback must reach this percentage before prefetching. The threshold applies to the finale in next-season mode. Set 0 to trigger immediately. Resuming or seeking past the threshold qualifies.",
             "control": "ADMIN_FORM_CONTROL_NUMBER",
             "default_value": 10,
             "validation": {
@@ -200,6 +222,7 @@
             "key": "rules",
             "title": "Prefetch rules",
             "field_keys": [
+              "prefetch_mode",
               "episodes_ahead",
               "min_watched_percent",
               "include_users",
@@ -233,8 +256,8 @@
   "presentation": {
     "display_name": "Prefetch",
     "summary": "Request Sonarr or HolyArrs searches for upcoming TV episodes as you watch in Silo.",
-    "description_markdown": "Receives Silo session-change events and reads active episodes through Silo’s v2 admin sessions API. By default it waits until playback reaches 10% before monitoring missing episodes in the next configured window and requesting searches for aired episodes. Supports account/profile and library tag filters. The series must already exist in your chosen backend. Sonarr mode supports one or two instances. HolyArrs mode targets each missing Version separately. Queued episodes and recent searches are skipped. The backend handles release selection and downloads. API keys travel in headers, redirects are refused, and status and connection checks require a Silo administrator.",
-    "setup_markdown": "1. Enter an administrator-owned Silo API key with scopes left empty. The Silo URL is discovered automatically.\n2. Enter a Sonarr connection and optionally a second 4K instance. To use HolyArrs, enable Use HolyArrs and enter its native base URL and a read/write key from a library manager.\n3. Set the playback threshold, episodes ahead, and any filters. Save.\n4. Open Prefetch status and test connections.\n5. Enable prefetch, play an existing episode past the threshold, and review the status page and backend activity.",
+    "description_markdown": "Choose how much to prefetch. Keep X episodes ahead monitors upcoming missing episodes and searches for aired ones. Search the entire next season when at the finale submits a native next-season search when the finale reaches the playback threshold. The default threshold is 10%. Supports account, profile, and library tag filters. The series must already exist in Sonarr or HolyArrs. The backend handles release selection and downloads. API keys travel in headers, redirects are refused, and status and connection checks require a Silo administrator.",
+    "setup_markdown": "1. Enter an administrator-owned Silo API key with scopes left empty. The Silo URL is discovered automatically.\n2. Enter a Sonarr connection and optionally a second 4K instance. To use HolyArrs, enable Use HolyArrs and enter its native base URL and a read/write key from a library manager.\n3. Choose a prefetch mode, set the playback threshold, and save your settings.\n4. Open Prefetch status and test connections.\n5. Enable prefetch and play an eligible episode past the threshold. Use a finale to test next-season mode.",
     "homepage_url": "https://github.com/CManson38/silo-plugin-sonarr-prefetch",
     "source_url": "https://github.com/CManson38/silo-plugin-sonarr-prefetch",
     "support_url": "https://github.com/CManson38/silo-plugin-sonarr-prefetch/issues",

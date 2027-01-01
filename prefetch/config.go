@@ -7,6 +7,11 @@ import (
 	"strings"
 )
 
+const (
+	ModeEpisodesAhead = "episodes_ahead"
+	ModeNextSeason    = "next_season"
+)
+
 type Config struct {
 	Enabled           bool   `json:"enabled"`
 	SiloURL           string `json:"-"` // Runtime-only address discovered from the host.
@@ -18,6 +23,7 @@ type Config struct {
 	UseHolyArrs       bool   `json:"use_holyarrs"`
 	HolyArrsURL       string `json:"holyarrs_url"`
 	HolyArrsAPIKey    string `json:"holyarrs_api_key"`
+	Mode              string `json:"prefetch_mode"`
 	EpisodesAhead     int    `json:"episodes_ahead"`
 	MinWatchedPercent int    `json:"min_watched_percent"`
 	IncludeUsers      string `json:"include_users"`
@@ -27,7 +33,7 @@ type Config struct {
 }
 
 func defaultConfig() Config {
-	return Config{EpisodesAhead: 2, MinWatchedPercent: 10}
+	return Config{Mode: ModeEpisodesAhead, EpisodesAhead: 2, MinWatchedPercent: 10}
 }
 
 func DecodeConfig(data []byte) (Config, error) {
@@ -45,8 +51,14 @@ func DecodeConfig(data []byte) (Config, error) {
 }
 
 func (c Config) Validate() error {
-	if c.EpisodesAhead < 1 || c.EpisodesAhead > 100 {
-		return fmt.Errorf("episodes_ahead must be between 1 and 100")
+	switch c.Mode {
+	case "", ModeEpisodesAhead:
+		if c.EpisodesAhead < 1 || c.EpisodesAhead > 100 {
+			return fmt.Errorf("episodes_ahead must be between 1 and 100")
+		}
+	case ModeNextSeason:
+	default:
+		return fmt.Errorf("prefetch_mode must be episodes_ahead or next_season")
 	}
 	if c.MinWatchedPercent < 0 || c.MinWatchedPercent > 100 {
 		return fmt.Errorf("min_watched_percent must be between 0 and 100")

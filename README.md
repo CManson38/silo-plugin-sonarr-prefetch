@@ -2,7 +2,7 @@
 
 Automatically request searches for upcoming TV episodes through Sonarr or HolyArrs as you watch in Silo. By default, Prefetch waits until an episode reaches 10% playback progress before monitoring upcoming missing episodes and requesting searches for those that have aired.
 
-You can configure how many upcoming episodes to check, when searches are requested, which users and series qualify, and an optional second Sonarr instance for 4K content.
+Choose an episode lookahead or a search for the entire next season when you play the finale. You can also configure when playback qualifies, which users and series qualify, and an optional second Sonarr instance for 4K content.
 
 ## Install
 
@@ -38,7 +38,8 @@ Upload the ZIP directly; you do not need to extract it. Archive checksums are in
 | 4K Sonarr URL / API key | Optional second instance. Supply both or leave both empty. Both instances prefetch wherever the series exists, regardless of the playing file's resolution. |
 | Use HolyArrs | Switches the plugin to HolyArrs. Turn it off to return to the saved Sonarr connections. |
 | HolyArrs URL / API key | Enter the native base URL, such as `https://media.example/holyarrs`, and a native key with `read` and `write` scopes from a HolyArrs library manager. |
-| Episodes ahead | 1–100; default 2. Counts the next N episodes, including those already available. |
+| Prefetch mode | **Keep X episodes ahead** is the default for new and existing installations. Choose **Search the entire next season when at the finale** to submit a season search from the finale. |
+| Episodes ahead | 1–100, default 2. Counts the next N episodes, including those already available. Shown in episode lookahead mode. |
 | Minimum playback progress (%) | 0–100; default 10. Wait until the playing episode reaches 10% before monitoring or searching upcoming episodes. Set 0 for immediate prefetch. |
 | Include users / profiles | Empty allows everyone. Otherwise, an account ID, username, profile ID, or profile name must match. |
 | Exclude users / profiles | Any matching account/profile ID or name skips that session. Exclusion wins over inclusion. |
@@ -57,30 +58,32 @@ The plugin discovers its own Silo server automatically, so there is no Silo URL 
 
 **Minimum playback progress (%)** controls when prefetching starts. The default is 10%; set it to 0 for immediate prefetch. Stopping before the threshold causes no prefetch. Progress is based on the current position in the episode, so resuming or seeking past the threshold qualifies. If Silo does not know the episode's duration, Prefetch waits until it can determine progress.
 
-For each eligible session and each Sonarr instance:
+Both modes apply user, profile, and tag filters, and require an existing series with an unambiguous matching name in the selected backend. Movies, specials, paused sessions, and incomplete playback metadata are skipped.
 
-1. Find an existing series by title or alternate title. Ambiguous matches are skipped, so Silo and Sonarr must use matching titles.
-2. Apply user/profile and Sonarr tag filters.
-3. Select the next N known episodes in season/episode order, continuing across seasons and skipping specials.
-4. Enable series monitoring if needed, then monitor missing episodes individually. Preserve the rest of the series and existing season monitoring flags.
-5. Search for aired missing episodes, excluding queued downloads and episodes searched in the last 15 minutes.
+### Keep X episodes ahead
+
+Prefetch selects the next N known episodes in season and episode order, continuing across seasons and skipping specials. In Sonarr, it enables series monitoring if needed, then monitors missing episodes individually. It searches aired missing episodes and skips queued downloads and recent searches.
 
 With **episodes ahead = 3**, playing S01E07 checks S01E08, S02E01, and S02E02 when those are the next known episodes. If S01E08 is present, only the other two need monitoring. Unaired episodes are monitored for Sonarr's RSS handling but are not searched early; episodes with no known air date are also not searched.
 
-Movies, specials, paused sessions, and incomplete episode metadata are ignored. Prefetch never adds a new series or requests a whole-season search. It monitors known episodes within the window, without enabling automatic monitoring of unannounced seasons. Sonarr handles release selection and any resulting downloads through its configured clients; a search request does not guarantee a matching release or a completed import before the next episode.
+For HolyArrs, Prefetch uses the show's configured episode order and checks each existing Version independently. It monitors missing copies and searches aired copies by slot ID, so an available HD copy does not stop prefetching a missing 4K copy. Future episodes are monitored without an immediate search. HolyArrs also uses its show, season, and Version settings to determine when background searches can run.
 
-In HolyArrs mode, Prefetch looks up an existing show by its library name, metadata name, or known alternate names and uses the show's episode order. For each episode in the window it checks each existing Version independently. It monitors missing copies and searches aired copies by slot ID, so an available HD copy does not stop prefetching a missing 4K copy. Future episodes are monitored without an immediate search. HolyArrs retains its show, season, and Version settings, which determine when background searches can run. Download queue and recent search checks apply to each slot. Existing Sonarr settings remain available when you switch back.
+### Search the entire next season when at the finale
 
-Successful session/instance work and recent searches are remembered for 15 minutes in process memory. Concurrent notifications are serialized. A failing Sonarr does not prevent the other from processing. Retries skip successful instance work. Hosts with durable plugin event delivery retry failed calls. After a restart or across multiple Silo API replicas, memory is independent: queue checks still apply, but searches can repeat before downloads appear in Sonarr's queue.
+The finale is the last known regular episode of the season in the backend's guide. If S01E08 is that finale, reaching the playback threshold on S01E08 submits a native search for season 2. If season 2 has no known episodes or is already available, Prefetch skips the search.
+
+Sonarr monitors the next season's known episodes so a season pack can qualify, then runs `SeasonSearch`. HolyArrs runs its season search across configured Versions. The backend applies its own release and season-pack rules.
+
+Prefetch suppresses duplicate submissions during continuous finale playback and skips recent searches for 15 minutes. This history is kept in process memory, so searches can repeat after restart or across Silo API replicas. Concurrent notifications are serialized. A failing Sonarr instance can retry independently of one that succeeded.
 
 Only the discovered local Silo API and the selected backend receive requests. There is no telemetry. Redirects are refused. Status and errors omit API keys and upstream response bodies. Status and connection-check routes require a Silo administrator.
 
 ## Verify on your server
 
 1. Save your settings and use **Prefetch status → Test connections**.
-2. Enable prefetch. Choose a series that exists in Sonarr and has an aired missing episode within your configured window.
-3. Play an episode in Silo using an allowed profile and reach the configured progress threshold.
-4. Open **Prefetch status** to see the result. In Sonarr, the selected missing episodes should be monitored, with searches requested for eligible aired episodes. Any matching releases accepted by Sonarr appear in **Activity → Queue**.
+2. Enable prefetch. In episode lookahead mode, choose a series with an aired missing episode in the window. In next-season mode, choose a finale with a known next season that still needs episodes.
+3. Play the chosen episode in Silo using an allowed profile and reach the configured progress threshold.
+4. Open **Prefetch status** to confirm the episode or season search. Check the backend's activity to see whether it found a suitable release.
 
 Connection checks only read services; they do not change monitoring or request searches. See [TESTING.md](TESTING.md) for automated and live verification details.
 

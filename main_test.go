@@ -87,16 +87,36 @@ func TestBuiltPluginHandshakeAndPlaybackEvent(t *testing.T) {
 		if _, exists := settings.Properties["silo_url"]; exists {
 			t.Fatal("Silo URL still exposed in settings")
 		}
+		var mode, count *pluginv1.AdminFormField
 		for _, field := range schema.GetAdminForm().GetFields() {
-			if field.Key == "silo_url" {
+			switch field.Key {
+			case "silo_url":
 				t.Fatal("Silo URL still exposed in form")
+			case "prefetch_mode":
+				mode = field
+			case "episodes_ahead":
+				count = field
 			}
+		}
+		options := mode.GetOptions()
+		if mode.GetControl() != pluginv1.AdminFormControl_ADMIN_FORM_CONTROL_SELECT ||
+			mode.GetDefaultValue().GetStringValue() != "episodes_ahead" || len(options) != 2 ||
+			options[0].GetValue() != "episodes_ahead" || options[1].GetValue() != "next_season" {
+			t.Fatalf("incorrect prefetch mode field: %v", mode)
+		}
+		conditions := count.GetShowWhen()
+		if len(conditions) != 1 || conditions[0].GetField() != "prefetch_mode" ||
+			len(conditions[0].GetEquals()) != 1 || conditions[0].GetEquals()[0] != "episodes_ahead" {
+			t.Fatalf("episode count visibility is incorrect: %v", conditions)
 		}
 	}
 	var searches atomic.Int32
+	var seasonSearches atomic.Int32
 	var position atomic.Int64
+	var episodeNumber atomic.Int64
 	var active atomic.Bool
 	position.Store(99)
+	episodeNumber.Store(1)
 	active.Store(true)
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -108,7 +128,7 @@ func TestBuiltPluginHandshakeAndPlaybackEvent(t *testing.T) {
 				w.Write([]byte(`{"items":[],"page":{}}`))
 				return
 			}
-			json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{{"session_id": "play-1", "user_id": "10", "username": "Viewer", "media_type": "series", "series_name": "Example", "season_number": 1, "episode_number": 1, "file_duration": 1000, "position_seconds": position.Load()}}, "page": map[string]any{}})
+			json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{{"session_id": "play-1", "user_id": "10", "username": "Viewer", "media_type": "series", "series_name": "Example", "season_number": 1, "episode_number": episodeNumber.Load(), "file_duration": 1000, "position_seconds": position.Load()}}, "page": map[string]any{}})
 			return
 		}
 		if r.Header.Get("X-Api-Key") != "sonarr-key" {
@@ -120,13 +140,36 @@ func TestBuiltPluginHandshakeAndPlaybackEvent(t *testing.T) {
 		case "GET /api/v3/series":
 			w.Write([]byte(`[{"id":1,"title":"Example","monitored":true}]`))
 		case "GET /api/v3/episode":
-			w.Write([]byte(`[{"id":2,"seasonNumber":1,"episodeNumber":2,"hasFile":false,"airDateUtc":"2020-01-01T00:00:00Z"}]`))
+			w.Write([]byte(`[
+				{"id":1,"seasonNumber":1,"episodeNumber":1,"hasFile":true},
+				{"id":2,"seasonNumber":1,"episodeNumber":2,"airDateUtc":"2020-01-01T00:00:00Z"},
+				{"id":3,"seasonNumber":2,"episodeNumber":1,"airDateUtc":"2020-01-01T00:00:00Z"}
+			]`))
 		case "PUT /api/v3/episode/monitor":
 			w.Write([]byte(`[]`))
 		case "GET /api/v3/queue":
 			w.Write([]byte(`{"records":[]}`))
 		case "POST /api/v3/command":
-			searches.Add(1)
+			var command struct {
+				Name         string `json:"name"`
+				EpisodeIDs   []int  `json:"episodeIds"`
+				SeriesID     int    `json:"seriesId"`
+				SeasonNumber int    `json:"seasonNumber"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&command); err != nil {
+				t.Errorf("invalid command: %v", err)
+			}
+			switch command.Name {
+			case "EpisodeSearch":
+				searches.Add(1)
+			case "SeasonSearch":
+				if command.SeriesID != 1 || command.SeasonNumber != 2 || len(command.EpisodeIDs) != 0 {
+					t.Errorf("wrong season search: %+v", command)
+				}
+				seasonSearches.Add(1)
+			default:
+				t.Errorf("unexpected command: %+v", command)
+			}
 			w.WriteHeader(201)
 			w.Write([]byte(`{"id":1}`))
 		default:
@@ -194,12 +237,43 @@ func TestBuiltPluginHandshakeAndPlaybackEvent(t *testing.T) {
 	if searches.Load() != 1 {
 		t.Fatalf("wanted one search through real RPC, got %d", searches.Load())
 	}
+	cfg["prefetch_mode"] = "next_season"
+	delete(cfg, "episodes_ahead")
+	if err = configsdk.ValidateManifestGlobalValue(&manifest, "prefetch", cfg); err != nil {
+		t.Fatal(err)
+	}
+	value, err = structpb.NewStruct(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = sdk.Runtime().Configure(ctx, &pluginv1.ConfigureRequest{Config: []*pluginv1.ConfigEntry{{Key: "prefetch", Value: value}}}); err != nil {
+		t.Fatal(err)
+	}
+	event := &pluginv1.HandleEventRequest{EventName: "playback_sessions_changed"}
+	if _, err = sdk.EventConsumer().HandleEvent(ctx, event); err != nil {
+		t.Fatal(err)
+	}
+	if seasonSearches.Load() != 0 || searches.Load() != 1 {
+		t.Fatal("season mode searched before the finale")
+	}
+	episodeNumber.Store(2)
+	for i := 0; i < 2; i++ {
+		if _, err = sdk.EventConsumer().HandleEvent(ctx, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if seasonSearches.Load() != 1 || searches.Load() != 1 {
+		t.Fatalf("finale submitted %d season searches and %d total episode searches", seasonSearches.Load(), searches.Load())
+	}
 	response, err := sdk.HttpRoutes().Handle(ctx, &pluginv1.HandleHTTPRequest{Method: "GET", Path: "/status"})
 	if err != nil || response.GetStatusCode() != 200 {
 		t.Fatalf("status route failed: %v", err)
 	}
 	if strings.Contains(string(response.Body), "silo-key") || strings.Contains(string(response.Body), "sonarr-key") {
 		t.Fatal("status leaked credentials")
+	}
+	if !strings.Contains(string(response.Body), "next season search submitted (season 2)") {
+		t.Fatal("status does not show the searched season")
 	}
 	response, err = sdk.HttpRoutes().Handle(ctx, &pluginv1.HandleHTTPRequest{Method: "GET", Path: "/check"})
 	if err != nil || !strings.Contains(string(response.GetBody()), "Connected") {

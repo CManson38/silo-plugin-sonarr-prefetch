@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+const searchCooldown = 15 * time.Minute
+
 // Processor is serialized by its RPC owner. Each instance records success
 // independently, so a failed second Sonarr never re-searches the first one.
 type Processor struct {
@@ -59,20 +61,24 @@ func (p *Processor) Process(ctx context.Context, c Config, session Session) ([]R
 	}
 	now := p.Now()
 	for k, v := range p.processed {
-		if now.Sub(v) >= 15*time.Minute {
+		if now.Sub(v) >= searchCooldown {
 			delete(p.processed, k)
 		}
 	}
 	for k, v := range p.recent {
-		if now.Sub(v) >= 15*time.Minute {
+		if now.Sub(v) >= searchCooldown {
 			delete(p.recent, k)
 		}
 	}
 	var results []Result
 	var failures []error
 	for _, s := range instances(c, p.Client) {
-		key := fmt.Sprintf("%s|%s|%s|%d|%d", s.Name, session.SessionID, session.SeriesName, *session.SeasonNumber, *session.EpisodeNumber)
+		key := fmt.Sprintf("%s|%s|%s|%s|%d|%d", s.Name, c.Mode, session.SessionID, session.SeriesName, *session.SeasonNumber, *session.EpisodeNumber)
 		if _, ok := p.processed[key]; ok {
+			// Keep a finale's session entry alive while playback updates continue.
+			if c.Mode == ModeNextSeason {
+				p.processed[key] = now
+			}
 			continue
 		}
 		r, err := s.Prefetch(ctx, session, c, now, p.recent)

@@ -7,9 +7,71 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func TestHolyArrsSearchesOnlyNextSeasonAtFinale(t *testing.T) {
+	var attempts atomic.Int32
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/library/search":
+			fmt.Fprint(w, `{"titles":[{"id":7,"name":"Example"}]}`)
+		case "GET /api/v1/titles/7/episodes":
+			fmt.Fprint(w, `{"episodes":[
+				{"id":7,"season":1,"episode":7},
+				{"id":8,"season":1,"episode":8},
+				{"id":9,"season":1,"episode":9,"outside_order":true},
+				{"id":21,"season":2,"episode":1,"slots":[{"id":211,"version_id":1,"file_id":7},{"id":212,"version_id":2}]},
+				{"id":31,"season":3,"episode":1,"slots":[{"id":311,"version_id":1}]}
+			]}`)
+		case "POST /api/v1/titles/7/search":
+			var body map[string]int
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body) != 1 || body["season"] != 2 {
+				t.Errorf("unexpected season search request: %v, %v", body, err)
+			}
+			if attempts.Add(1) == 1 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			w.WriteHeader(http.StatusAccepted)
+			fmt.Fprint(w, `{"job_ids":[3,4]}`)
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(host.Close)
+	cfg := Config{Enabled: true, UseHolyArrs: true, Mode: ModeNextSeason, HolyArrsURL: host.URL, HolyArrsAPIKey: "key"}
+	processor := NewProcessor(host.Client())
+	now := time.Now()
+	processor.Now = func() time.Time { return now }
+	session := playing()
+	ctx := context.Background()
+	if _, err := processor.Process(ctx, cfg, session); err != nil || attempts.Load() != 0 {
+		t.Fatalf("search before the finale: %v, %d attempts", err, attempts.Load())
+	}
+	session.EpisodeNumber = ptr(8)
+	if _, err := processor.Process(ctx, cfg, session); err == nil {
+		t.Fatal("expected the first season search to fail")
+	}
+	results, err := processor.Process(ctx, cfg, session)
+	if err != nil || len(results) != 1 || results[0].SearchedSeason != 2 {
+		t.Fatalf("season search retry failed: %+v, %v", results, err)
+	}
+	otherSession := session
+	otherSession.SessionID = "another-viewer"
+	if _, err := processor.Process(ctx, cfg, otherSession); err != nil || attempts.Load() != 2 {
+		t.Fatalf("repeat search from another session: %v, %d attempts", err, attempts.Load())
+	}
+	for i := 0; i < 3; i++ {
+		now = now.Add(10 * time.Minute)
+		if _, err := processor.Process(ctx, cfg, session); err != nil || attempts.Load() != 2 {
+			t.Fatalf("repeat search during ongoing playback: %v, %d attempts", err, attempts.Load())
+		}
+	}
+}
 
 func TestHolyArrsPrefetchTargetsMissingVersions(t *testing.T) {
 	var monitored, searched []int
