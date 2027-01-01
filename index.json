@@ -3,7 +3,7 @@
     {
       "manifest": {
         "plugin_id": "community.requests.prefetch",
-        "version": "0.3.0",
+        "version": "0.3.1",
         "silo_api_version": "v1",
         "supported_platforms": [
           {
@@ -26,6 +26,10 @@
             "display_name": "Episode Prefetch",
             "description": "Prefetch upcoming TV episodes when Silo playback sessions change.",
             "subscriptions": [
+              "session.started",
+              "session.paused",
+              "session.resumed",
+              "session.stopped",
               "playback_sessions_changed",
               "sessions.replaced"
             ]
@@ -271,19 +275,19 @@
         }
       },
       "repo_url": "https://github.com/CManson38/silo-plugin-sonarr-prefetch",
-      "checksums_url": "https://github.com/CManson38/silo-plugin-sonarr-prefetch/releases/download/v0.3.0/checksums.txt",
+      "checksums_url": "https://github.com/CManson38/silo-plugin-sonarr-prefetch/releases/download/v0.3.1/checksums.txt",
       "binaries": {
         "darwin/arm64": {
-          "url": "https://github.com/CManson38/silo-plugin-sonarr-prefetch/releases/download/v0.3.0/plugin-darwin-arm64",
-          "checksum": "0f644bb59eee0781a7d30983af9d8b1f312a3059b243d2a17f648bc8ab2026df"
+          "url": "https://github.com/CManson38/silo-plugin-sonarr-prefetch/releases/download/v0.3.1/plugin-darwin-arm64",
+          "checksum": "a90a7593fd94c341d2df03b82fe35a46d2b0ccb4184c49d881a7468114e4fac0"
         },
         "linux/amd64": {
-          "url": "https://github.com/CManson38/silo-plugin-sonarr-prefetch/releases/download/v0.3.0/plugin-linux-amd64",
-          "checksum": "2b47301037ad260549183e5b2086dbf3be6e93fc3f1b4ed2114680d977548fca"
+          "url": "https://github.com/CManson38/silo-plugin-sonarr-prefetch/releases/download/v0.3.1/plugin-linux-amd64",
+          "checksum": "d19e43fa264f94c0ad33958d12ada6ef65ae2894e90f0e1220ad6aee013991c4"
         },
         "linux/arm64": {
-          "url": "https://github.com/CManson38/silo-plugin-sonarr-prefetch/releases/download/v0.3.0/plugin-linux-arm64",
-          "checksum": "06bafeaea0efc03d1dcd4fd1712259c1a57f31494a755b06ce4f494a985a4c39"
+          "url": "https://github.com/CManson38/silo-plugin-sonarr-prefetch/releases/download/v0.3.1/plugin-linux-arm64",
+          "checksum": "6700ec7592a2a6cc538ef9aa790affa56b88fb8c91ef69da085f330c21295518"
         }
       }
     }
