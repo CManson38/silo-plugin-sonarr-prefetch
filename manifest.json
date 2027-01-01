@@ -1,6 +1,6 @@
 {
   "plugin_id": "community.requests.prefetch",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "checksum": "__CHECKSUM__",
   "silo_api_version": "v1",
   "supported_platforms": [
@@ -39,9 +39,9 @@
     {
       "key": "prefetch",
       "title": "Prefetch settings",
-      "description": "Silo session access, two Sonarr instances, and prefetch filters.",
+      "description": "Silo session access, a download backend, and prefetch filters.",
       "required": true,
-      "json_schema": "{\"type\":\"object\",\"properties\":{\"enabled\":{\"type\":\"boolean\",\"default\":false},\"silo_api_key\":{\"type\":\"string\",\"minLength\":1},\"sonarr_url\":{\"type\":\"string\",\"minLength\":1},\"sonarr_api_key\":{\"type\":\"string\",\"minLength\":1},\"sonarr_4k_url\":{\"type\":\"string\"},\"sonarr_4k_api_key\":{\"type\":\"string\"},\"episodes_ahead\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100,\"default\":2},\"min_watched_percent\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":100,\"default\":10},\"include_users\":{\"type\":\"string\",\"default\":\"\"},\"exclude_users\":{\"type\":\"string\",\"default\":\"\"},\"include_tags\":{\"type\":\"string\",\"default\":\"\"},\"exclude_tags\":{\"type\":\"string\",\"default\":\"\"}},\"required\":[\"silo_api_key\",\"sonarr_url\",\"sonarr_api_key\"],\"additionalProperties\":false}",
+      "json_schema": "{\"type\":\"object\",\"properties\":{\"enabled\":{\"type\":\"boolean\",\"default\":false},\"silo_api_key\":{\"type\":\"string\",\"minLength\":1},\"sonarr_url\":{\"type\":\"string\"},\"sonarr_api_key\":{\"type\":\"string\"},\"sonarr_4k_url\":{\"type\":\"string\"},\"sonarr_4k_api_key\":{\"type\":\"string\"},\"episodes_ahead\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100,\"default\":2},\"min_watched_percent\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":100,\"default\":10},\"include_users\":{\"type\":\"string\",\"default\":\"\"},\"exclude_users\":{\"type\":\"string\",\"default\":\"\"},\"include_tags\":{\"type\":\"string\",\"default\":\"\"},\"exclude_tags\":{\"type\":\"string\",\"default\":\"\"},\"use_holyarrs\":{\"type\":\"boolean\",\"default\":false},\"holyarrs_url\":{\"type\":\"string\"},\"holyarrs_api_key\":{\"type\":\"string\"}},\"required\":[\"silo_api_key\"],\"additionalProperties\":false}",
       "admin_form": {
         "fields": [
           {
@@ -63,15 +63,13 @@
             "key": "sonarr_url",
             "label": "Sonarr URL",
             "description": "Standard Sonarr base URL, e.g. http://sonarr:8989. Include a reverse proxy base path if used.",
-            "control": "ADMIN_FORM_CONTROL_TEXT",
-            "required": true
+            "control": "ADMIN_FORM_CONTROL_TEXT"
           },
           {
             "key": "sonarr_api_key",
             "label": "Sonarr API key",
             "description": "Sonarr Settings > General > Security > API Key.",
             "control": "ADMIN_FORM_CONTROL_PASSWORD",
-            "required": true,
             "secret": true
           },
           {
@@ -84,6 +82,26 @@
             "key": "sonarr_4k_api_key",
             "label": "4K Sonarr API key (optional)",
             "description": "Required when the second Sonarr URL is set.",
+            "control": "ADMIN_FORM_CONTROL_PASSWORD",
+            "secret": true
+          },
+          {
+            "key": "use_holyarrs",
+            "label": "Use HolyArrs",
+            "description": "Switches prefetch to HolyArrs. Turn off to use your saved Sonarr connections.",
+            "control": "ADMIN_FORM_CONTROL_SWITCH",
+            "default_value": false
+          },
+          {
+            "key": "holyarrs_url",
+            "label": "HolyArrs URL",
+            "description": "Native HolyArrs base URL, including a reverse proxy base path if used.",
+            "control": "ADMIN_FORM_CONTROL_TEXT"
+          },
+          {
+            "key": "holyarrs_api_key",
+            "label": "HolyArrs API key",
+            "description": "A native key with read and write scopes owned by an account permitted to manage the library.",
             "control": "ADMIN_FORM_CONTROL_PASSWORD",
             "secret": true
           },
@@ -133,8 +151,8 @@
           },
           {
             "key": "include_tags",
-            "label": "Include Sonarr tags",
-            "description": "Optional tag labels; a series must have at least one. Evaluated separately in each Sonarr. Empty allows all series.",
+            "label": "Include tags",
+            "description": "Optional tag labels; a series must have at least one. Evaluated separately in each configured library. Empty allows all series.",
             "control": "ADMIN_FORM_CONTROL_TEXTAREA",
             "default_value": "",
             "multiline": true,
@@ -142,7 +160,7 @@
           },
           {
             "key": "exclude_tags",
-            "label": "Exclude Sonarr tags",
+            "label": "Exclude tags",
             "description": "Series with any matching tag label are skipped. Exclusions override inclusions.",
             "control": "ADMIN_FORM_CONTROL_TEXTAREA",
             "default_value": "",
@@ -167,6 +185,15 @@
               "sonarr_api_key",
               "sonarr_4k_url",
               "sonarr_4k_api_key"
+            ]
+          },
+          {
+            "key": "holyarrs",
+            "title": "HolyArrs",
+            "field_keys": [
+              "use_holyarrs",
+              "holyarrs_url",
+              "holyarrs_api_key"
             ]
           },
           {
@@ -205,9 +232,9 @@
   "category": "Requests",
   "presentation": {
     "display_name": "Prefetch",
-    "summary": "Request Sonarr searches for upcoming TV episodes as you watch in Silo.",
-    "description_markdown": "Receives Silo session-change events and reads active episodes through Silo's v2 admin sessions API. By default, waits until playback reaches 10% before monitoring missing episodes in the next configured window and requesting searches for those that have aired. The threshold is configurable; 0 starts immediately. Checks one or two Sonarr instances wherever the series exists. Supports account/profile inclusion and exclusion, and Sonarr tag filters. Series must already exist in Sonarr. Queued episodes and recent searches are skipped. Sonarr handles release selection and its configured download clients. Discovers its own Silo server automatically and sends requests only to that server and your configured Sonarr endpoints; no telemetry. API keys travel in headers; redirects are refused. Status and connection checks require a Silo administrator.",
-    "setup_markdown": "1. Enter a Silo API key owned by an administrator with scopes left empty (unrestricted). Silo has no restricted scope for the required sessions endpoint; its URL is discovered automatically.\n2. Enter the standard Sonarr URL and API key; optionally add 4K Sonarr.\n3. Choose episodes ahead, minimum playback progress (default 10%), and user/tag filters. Save.\n4. Open Prefetch status and test connections.\n5. Enable prefetch, save, and play a TV episode until it reaches the configured progress threshold. Review status and Sonarr Activity.",
+    "summary": "Request Sonarr or HolyArrs searches for upcoming TV episodes as you watch in Silo.",
+    "description_markdown": "Receives Silo session-change events and reads active episodes through Silo’s v2 admin sessions API. By default it waits until playback reaches 10% before monitoring missing episodes in the next configured window and requesting searches for aired episodes. Supports account/profile and library tag filters. The series must already exist in your chosen backend. Sonarr mode supports one or two instances. HolyArrs mode targets each missing Version separately. Queued episodes and recent searches are skipped. The backend handles release selection and downloads. API keys travel in headers, redirects are refused, and status and connection checks require a Silo administrator.",
+    "setup_markdown": "1. Enter an administrator-owned Silo API key with scopes left empty. The Silo URL is discovered automatically.\n2. Enter a Sonarr connection and optionally a second 4K instance. To use HolyArrs, enable Use HolyArrs and enter its native base URL and a read/write key from a library manager.\n3. Set the playback threshold, episodes ahead, and any filters. Save.\n4. Open Prefetch status and test connections.\n5. Enable prefetch, play an existing episode past the threshold, and review the status page and backend activity.",
     "homepage_url": "https://github.com/CManson38/silo-plugin-sonarr-prefetch",
     "source_url": "https://github.com/CManson38/silo-plugin-sonarr-prefetch",
     "support_url": "https://github.com/CManson38/silo-plugin-sonarr-prefetch/issues",

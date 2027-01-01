@@ -1,12 +1,12 @@
 # Prefetch for Silo
 
-Automatically request searches for upcoming TV episodes through Sonarr as you watch in Silo. By default, Prefetch waits until an episode reaches 10% playback progress before monitoring upcoming missing episodes and requesting searches for those that have aired.
+Automatically request searches for upcoming TV episodes through Sonarr or HolyArrs as you watch in Silo. By default, Prefetch waits until an episode reaches 10% playback progress before monitoring upcoming missing episodes and requesting searches for those that have aired.
 
 You can configure how many upcoming episodes to check, when searches are requested, which users and series qualify, and an optional second Sonarr instance for 4K content.
 
 ## Install
 
-You need a Silo server with plugin support and a working Sonarr setup, including indexers and a download client. Add the series you want to prefetch to Sonarr first.
+You need a Silo server with plugin support and a working Sonarr or HolyArrs setup, including indexers and a download client. Add the series you want to prefetch to that library first. The HolyArrs backend uses the native API in HolyArrs 1.4.26.
 
 To install from a repository, open **Administration → Plugins → Repositories → Add repository** and use this URL:
 
@@ -18,11 +18,11 @@ Name the repository **Sonarr Prefetch**, add it, then select **Prefetch** from t
 
 You can also install a release ZIP manually:
 
-1. Download the appropriate ZIP from [GitHub Releases](https://github.com/CManson38/silo-plugin-sonarr-prefetch/releases), or build the packages below.
+1. Download the appropriate ZIP from [GitHub Releases](https://github.com/CManson38/silo-plugin-sonarr-prefetch/releases), or build the packages below. HolyArrs support starts in version 0.3.0.
 2. In Silo, open **Administration → Plugins → Install from a file**. Upload the archive for the machine running **Silo**, not your browser:
-   - `prefetch-0.2.1-linux-amd64.zip`: typical Unraid / x86 Docker server.
-   - `prefetch-0.2.1-linux-arm64.zip`: ARM Linux server.
-   - `prefetch-0.2.1-darwin-arm64.zip`: Apple Silicon macOS server.
+   - `prefetch-<version>-linux-amd64.zip` for typical Unraid and x86 Docker servers.
+   - `prefetch-<version>-linux-arm64.zip` for ARM Linux servers.
+   - `prefetch-<version>-darwin-arm64.zip` for Apple Silicon macOS servers.
 3. Open **Prefetch** and fill in its settings. Leave **Enable prefetch** off initially.
 4. Save, then open **Prefetch status → Test connections**. All configured services must show **Connected**.
 5. Enable prefetch and save. Play an episode from an existing Sonarr series. Review **Prefetch status** and Sonarr **Activity**.
@@ -36,12 +36,14 @@ Upload the ZIP directly; you do not need to extract it. Archive checksums are in
 | Silo admin API key | Create an API key owned by an **administrator** and leave its **scopes empty (unrestricted)**. Prefetch reads `GET /api/v2/admin/sessions`; Silo currently has no restricted scope granting that endpoint. `admin:sessions:summary:read` is insufficient. |
 | Sonarr URL / API key | Base URL, usually `http://sonarr:8989`, and **Settings → General → Security → API Key**. Reverse proxy base paths are supported. |
 | 4K Sonarr URL / API key | Optional second instance. Supply both or leave both empty. Both instances prefetch wherever the series exists, regardless of the playing file's resolution. |
-| Episodes ahead | 1–100; default 2. Counts the next N episodes, including those already available in Sonarr. |
+| Use HolyArrs | Switches the plugin to HolyArrs. Turn it off to return to the saved Sonarr connections. |
+| HolyArrs URL / API key | Enter the native base URL, such as `https://media.example/holyarrs`, and a native key with `read` and `write` scopes from a HolyArrs library manager. |
+| Episodes ahead | 1–100; default 2. Counts the next N episodes, including those already available. |
 | Minimum playback progress (%) | 0–100; default 10. Wait until the playing episode reaches 10% before monitoring or searching upcoming episodes. Set 0 for immediate prefetch. |
 | Include users / profiles | Empty allows everyone. Otherwise, an account ID, username, profile ID, or profile name must match. |
 | Exclude users / profiles | Any matching account/profile ID or name skips that session. Exclusion wins over inclusion. |
-| Include Sonarr tags | Empty allows all series. Otherwise, the series must have at least one matching **tag label**. |
-| Exclude Sonarr tags | A series with any matching tag label is skipped. Exclusion wins over inclusion. |
+| Include tags | Empty allows all series. Otherwise, the series must have at least one matching **tag label**. |
+| Exclude tags | A series with any matching tag label is skipped. Exclusion wins over inclusion. |
 
 Lists accept commas or one entry per line. Matching ignores case and surrounding whitespace. Prefer IDs for users/profiles with duplicate names. An account-level exclusion excludes every profile on that account. Tags resolve separately in each Sonarr instance. A failed tag lookup stops processing that instance instead of bypassing its filters.
 
@@ -67,9 +69,11 @@ With **episodes ahead = 3**, playing S01E07 checks S01E08, S02E01, and S02E02 wh
 
 Movies, specials, paused sessions, and incomplete episode metadata are ignored. Prefetch never adds a new series or requests a whole-season search. It monitors known episodes within the window, without enabling automatic monitoring of unannounced seasons. Sonarr handles release selection and any resulting downloads through its configured clients; a search request does not guarantee a matching release or a completed import before the next episode.
 
+In HolyArrs mode, Prefetch looks up an existing show by its library name, metadata name, or known alternate names and uses the show's episode order. For each episode in the window it checks each existing Version independently. It monitors missing copies and searches aired copies by slot ID, so an available HD copy does not stop prefetching a missing 4K copy. Future episodes are monitored without an immediate search. HolyArrs retains its show, season, and Version settings, which determine when background searches can run. Download queue and recent search checks apply to each slot. Existing Sonarr settings remain available when you switch back.
+
 Successful session/instance work and recent searches are remembered for 15 minutes in process memory. Concurrent notifications are serialized. A failing Sonarr does not prevent the other from processing. Retries skip successful instance work. Hosts with durable plugin event delivery retry failed calls. After a restart or across multiple Silo API replicas, memory is independent: queue checks still apply, but searches can repeat before downloads appear in Sonarr's queue.
 
-Only the discovered local Silo API and configured Sonarr endpoints receive requests. There is no telemetry. Redirects are refused. Status and errors omit API keys and upstream response bodies. Status and connection-check routes require a Silo administrator.
+Only the discovered local Silo API and the selected backend receive requests. There is no telemetry. Redirects are refused. Status and errors omit API keys and upstream response bodies. Status and connection-check routes require a Silo administrator.
 
 ## Verify on your server
 

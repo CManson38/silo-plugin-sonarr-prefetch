@@ -25,10 +25,23 @@ func NewProcessor(client *http.Client) *Processor {
 	return &Processor{Client: client, Now: time.Now, processed: map[string]time.Time{}, recent: map[string]time.Time{}}
 }
 
-func instances(c Config, client *http.Client) []Sonarr {
-	out := []Sonarr{{Name: "Sonarr", URL: c.SonarrURL, APIKey: c.SonarrAPIKey, Client: client}}
+type backend interface {
+	Check(context.Context) error
+	Prefetch(context.Context, Session, Config, time.Time, map[string]time.Time) (Result, error)
+}
+
+type instance struct {
+	Name string
+	backend
+}
+
+func instances(c Config, client *http.Client) []instance {
+	if c.UseHolyArrs {
+		return []instance{{Name: "HolyArrs", backend: HolyArrs{URL: c.HolyArrsURL, APIKey: c.HolyArrsAPIKey, Client: client}}}
+	}
+	out := []instance{{Name: "Sonarr", backend: Sonarr{Name: "Sonarr", URL: c.SonarrURL, APIKey: c.SonarrAPIKey, Client: client}}}
 	if c.Sonarr4KURL != "" {
-		out = append(out, Sonarr{Name: "Sonarr 4K", URL: c.Sonarr4KURL, APIKey: c.Sonarr4KAPIKey, Client: client})
+		out = append(out, instance{Name: "Sonarr 4K", backend: Sonarr{Name: "Sonarr 4K", URL: c.Sonarr4KURL, APIKey: c.Sonarr4KAPIKey, Client: client}})
 	}
 	return out
 }

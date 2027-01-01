@@ -15,6 +15,9 @@ type Config struct {
 	SonarrAPIKey      string `json:"sonarr_api_key"`
 	Sonarr4KURL       string `json:"sonarr_4k_url"`
 	Sonarr4KAPIKey    string `json:"sonarr_4k_api_key"`
+	UseHolyArrs       bool   `json:"use_holyarrs"`
+	HolyArrsURL       string `json:"holyarrs_url"`
+	HolyArrsAPIKey    string `json:"holyarrs_api_key"`
 	EpisodesAhead     int    `json:"episodes_ahead"`
 	MinWatchedPercent int    `json:"min_watched_percent"`
 	IncludeUsers      string `json:"include_users"`
@@ -51,6 +54,9 @@ func (c Config) Validate() error {
 	if c.SiloAPIKey == "" {
 		return fmt.Errorf("Silo API key is required")
 	}
+	if c.UseHolyArrs {
+		return validateEndpoint("HolyArrs", c.HolyArrsURL, c.HolyArrsAPIKey)
+	}
 	for _, endpoint := range []struct {
 		name, address, key string
 		required           bool
@@ -61,12 +67,19 @@ func (c Config) Validate() error {
 		if !endpoint.required && endpoint.address == "" && endpoint.key == "" {
 			continue
 		}
-		if endpoint.key == "" {
-			return fmt.Errorf("%s API key is required", endpoint.name)
+		if err := validateEndpoint(endpoint.name, endpoint.address, endpoint.key); err != nil {
+			return err
 		}
-		if err := validURL(endpoint.address); err != nil {
-			return fmt.Errorf("%s URL must be an absolute http(s) base URL without credentials, query, or fragment", endpoint.name)
-		}
+	}
+	return nil
+}
+
+func validateEndpoint(name, address, key string) error {
+	if key == "" {
+		return fmt.Errorf("%s API key is required", name)
+	}
+	if err := validURL(address); err != nil {
+		return fmt.Errorf("%s URL must be an absolute http(s) base URL without credentials, query, or fragment", name)
 	}
 	return nil
 }

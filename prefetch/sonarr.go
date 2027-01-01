@@ -30,11 +30,12 @@ type Episode struct {
 	AirDateUTC string `json:"airDateUtc"`
 }
 type Result struct {
-	Instance  string `json:"instance"`
-	Series    string `json:"series"`
-	Reason    string `json:"reason"`
-	Monitored []int  `json:"monitored_episode_ids,omitempty"`
-	Searched  []int  `json:"searched_episode_ids,omitempty"`
+	Instance      string `json:"instance"`
+	Series        string `json:"series"`
+	Reason        string `json:"reason"`
+	Monitored     []int  `json:"monitored_episode_ids,omitempty"`
+	Searched      []int  `json:"searched_episode_ids,omitempty"`
+	SearchedSlots []int  `json:"searched_slot_ids,omitempty"`
 }
 
 func (s Sonarr) call(ctx context.Context, method, path string, body, out any) error {
