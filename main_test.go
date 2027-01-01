@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -71,6 +72,13 @@ func TestBuiltPluginHandshakeAndPlaybackEvent(t *testing.T) {
 	if manifest.PluginId != "community.requests.prefetch" {
 		t.Fatal("wrong plugin identity")
 	}
+	for _, event := range []string{"session.started", "session.paused", "session.resumed", "session.stopped"} {
+		if !slices.ContainsFunc(manifest.GetCapabilities(), func(capability *pluginv1.CapabilityDescriptor) bool {
+			return slices.Contains(capability.GetSubscriptions(), event)
+		}) {
+			t.Errorf("missing subscription to %s", event)
+		}
+	}
 	if len(manifest.SupportedPlatforms) != 3 {
 		t.Fatal("missing release platform")
 	}
@@ -128,7 +136,7 @@ func TestBuiltPluginHandshakeAndPlaybackEvent(t *testing.T) {
 				w.Write([]byte(`{"items":[],"page":{}}`))
 				return
 			}
-			json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{{"session_id": "play-1", "user_id": "10", "username": "Viewer", "media_type": "series", "series_name": "Example", "season_number": 1, "episode_number": episodeNumber.Load(), "file_duration": 1000, "position_seconds": position.Load()}}, "page": map[string]any{}})
+			json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{{"session_id": "play-1", "user_id": "10", "username": "Viewer", "media_type": "episode", "series_title": "Example", "season_number": 1, "episode_number": episodeNumber.Load(), "file_duration": 1000, "position_seconds": position.Load()}}, "page": map[string]any{}})
 			return
 		}
 		if r.Header.Get("X-Api-Key") != "sonarr-key" {
@@ -197,7 +205,7 @@ func TestBuiltPluginHandshakeAndPlaybackEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	sdk := dispensed.(*runtimesdk.Client)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	host := &testRuntimeHost{address: backend.URL}
 	broker := sdk.Broker()
@@ -217,11 +225,11 @@ func TestBuiltPluginHandshakeAndPlaybackEvent(t *testing.T) {
 	if _, err = sdk.Runtime().Configure(ctx, &pluginv1.ConfigureRequest{Config: []*pluginv1.ConfigEntry{{Key: "prefetch", Value: value}}}); err != nil {
 		t.Fatal(err)
 	}
-	// Starting and stopping below 10% must not trigger a search. A later
-	// progress notification for the same episode must remain eligible.
-	for _, present := range []bool{true, false, true} {
-		active.Store(present)
-		if _, err = sdk.EventConsumer().HandleEvent(ctx, &pluginv1.HandleEventRequest{EventName: "sessions.replaced"}); err != nil {
+	// Start and stop below 10%, then resume. The server sends no event
+	// when later playback crosses the threshold.
+	for _, event := range []string{"session.started", "session.stopped", "session.resumed"} {
+		active.Store(event != "session.stopped")
+		if _, err = sdk.EventConsumer().HandleEvent(ctx, &pluginv1.HandleEventRequest{EventName: event}); err != nil {
 			t.Fatal(err)
 		}
 		if searches.Load() != 0 {
@@ -229,6 +237,12 @@ func TestBuiltPluginHandshakeAndPlaybackEvent(t *testing.T) {
 		}
 	}
 	position.Store(100)
+	for deadline := time.Now().Add(15 * time.Second); searches.Load() == 0 && time.Now().Before(deadline); {
+		time.Sleep(25 * time.Millisecond)
+	}
+	if searches.Load() != 1 {
+		t.Fatalf("wanted one search after the progress recheck, got %d", searches.Load())
+	}
 	for i := 0; i < 2; i++ {
 		if _, err = sdk.EventConsumer().HandleEvent(ctx, &pluginv1.HandleEventRequest{EventName: "playback_sessions_changed", EventId: "event-1"}); err != nil {
 			t.Fatal(err)

@@ -17,6 +17,8 @@ import (
 	"github.com/Silo-Server/silo-plugin-sdk/pkg/pluginsdk/runtimehost"
 )
 
+const progressCheckInterval = 10 * time.Second
+
 type Server struct {
 	pluginv1.UnimplementedEventConsumerServer
 	pluginv1.UnimplementedHttpRoutesServer
@@ -24,6 +26,7 @@ type Server struct {
 	gate        chan struct{}
 	config      Config
 	processor   *Processor
+	progress    *time.Timer // Accessed under gate, like the processor.
 	lastEvent   string
 	lastError   string
 	lastResults []Result
@@ -68,6 +71,9 @@ func (s *Server) Configure(ctx context.Context, entries []*pluginv1.ConfigEntry)
 	defer s.mu.Unlock()
 	s.config = cfg
 	s.processor = NewProcessor(s.processor.Client)
+	if !cfg.Enabled {
+		s.stopProgressCheck()
+	}
 	s.lastError = ""
 	return nil
 }
@@ -91,7 +97,13 @@ func (s *Server) runtimeConfig(ctx context.Context, cfg Config) (Config, error) 
 }
 
 func (s *Server) HandleEvent(ctx context.Context, req *pluginv1.HandleEventRequest) (*pluginv1.HandleEventResponse, error) {
-	if req.GetEventName() != "playback_sessions_changed" && req.GetEventName() != "sessions.replaced" {
+	var lifecycle bool
+	switch req.GetEventName() {
+	case "session.started", "session.paused", "session.resumed", "session.stopped":
+		lifecycle = true
+	case "playback_sessions_changed", "sessions.replaced":
+		// Older Silo builds send progress notifications directly.
+	default:
 		return &pluginv1.HandleEventResponse{}, nil
 	}
 	select {
@@ -104,19 +116,42 @@ func (s *Server) HandleEvent(ctx context.Context, req *pluginv1.HandleEventReque
 	if !cfg.Enabled {
 		return &pluginv1.HandleEventResponse{}, nil
 	}
+	s.mu.Lock()
+	s.lastEvent = time.Now().UTC().Format(time.RFC3339)
+	s.mu.Unlock()
+	pending, err := s.checkSessions(ctx, cfg)
+	if lifecycle && err == nil {
+		if pending {
+			s.scheduleProgressCheck()
+		} else {
+			s.stopProgressCheck()
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &pluginv1.HandleEventResponse{}, nil
+}
+
+func (s *Server) checkSessions(ctx context.Context, cfg Config) (bool, error) {
 	cfg, err := s.runtimeConfig(ctx, cfg)
 	if err != nil {
 		s.record(nil, err)
-		return nil, err
+		return false, err
 	}
 	sessions, err := Sessions(ctx, s.processor.Client, cfg)
 	if err != nil {
 		s.record(nil, err)
-		return nil, err
+		return false, err
 	}
 	var results []Result
 	var failures []error
+	var pending bool
 	for _, session := range sessions {
+		if session.eligibleForPrefetch(cfg) && !session.reachedProgress(cfg.MinWatchedPercent) {
+			pending = true
+			continue
+		}
 		r, err := s.processor.Process(ctx, cfg, session)
 		results = append(results, r...)
 		if err != nil {
@@ -125,16 +160,42 @@ func (s *Server) HandleEvent(ctx context.Context, req *pluginv1.HandleEventReque
 	}
 	err = errors.Join(failures...)
 	s.record(results, err)
-	if err != nil {
-		return nil, err
+	return pending || err != nil, err
+}
+
+// Lifecycle events do not report continuous progress. Recheck the authoritative
+// session list while an eligible episode is below the threshold.
+func (s *Server) scheduleProgressCheck() {
+	if s.progress != nil {
+		return
 	}
-	return &pluginv1.HandleEventResponse{}, nil
+	var timer *time.Timer
+	timer = time.AfterFunc(progressCheckInterval, func() {
+		s.gate <- struct{}{}
+		defer func() { <-s.gate }()
+		if s.progress != timer {
+			return
+		}
+		s.progress = nil
+		ctx, cancel := context.WithTimeout(context.Background(), progressCheckInterval)
+		defer cancel()
+		if pending, _ := s.checkSessions(ctx, s.snapshot()); pending {
+			s.scheduleProgressCheck()
+		}
+	})
+	s.progress = timer
+}
+
+func (s *Server) stopProgressCheck() {
+	if s.progress != nil {
+		s.progress.Stop()
+		s.progress = nil
+	}
 }
 
 func (s *Server) record(results []Result, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.lastEvent = time.Now().UTC().Format(time.RFC3339)
 	s.lastError = ""
 	if err != nil {
 		s.lastError = err.Error()

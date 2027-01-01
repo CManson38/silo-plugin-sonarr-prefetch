@@ -143,12 +143,16 @@ func TestPaginationAndAuthentication(t *testing.T) {
 		if r.URL.Query().Get("cursor") != "a + b" {
 			t.Error("cursor incorrectly escaped")
 		}
-		w.Write([]byte(`{"items":[],"page":{"next_cursor":null}}`))
+		w.Write([]byte(`{"items":[{"series_title":"Modern","series_name":"Old","media_type":"episode","season_number":4,"episode_number":1}],"page":{"next_cursor":null}}`))
 	}))
 	defer host.Close()
 	all, err := Sessions(context.Background(), NewHTTPClient(), Config{SiloURL: host.URL, SiloAPIKey: "silo-secret"})
-	if err != nil || len(all) != 1 || requests != 2 {
+	if err != nil || len(all) != 2 || requests != 2 {
 		t.Fatalf("pagination: %d %v", len(all), err)
+	}
+	if all[0].SeriesName != playing().SeriesName || all[1].SeriesName != "Modern" ||
+		all[1].SeasonNumber == nil || *all[1].SeasonNumber != 4 {
+		t.Fatalf("legacy and current series titles were not decoded: %+v", all)
 	}
 }
 func TestRepeatedCursorFails(t *testing.T) {

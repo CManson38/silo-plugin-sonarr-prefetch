@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 )
 
@@ -49,9 +48,7 @@ func instances(c Config, client *http.Client) []instance {
 }
 
 func (p *Processor) Process(ctx context.Context, c Config, session Session) ([]Result, error) {
-	if !c.Enabled || !c.permitsUser(session) || session.IsPaused ||
-		(!strings.EqualFold(session.MediaType, "series") && !strings.EqualFold(session.MediaType, "episode")) ||
-		session.SeriesName == "" || session.SeasonNumber == nil || session.EpisodeNumber == nil || *session.SeasonNumber <= 0 || *session.EpisodeNumber <= 0 {
+	if !session.eligibleForPrefetch(c) {
 		return nil, nil
 	}
 	// A below-threshold session must remain eligible for a later progress event.

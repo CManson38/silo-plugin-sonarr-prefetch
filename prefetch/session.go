@@ -1,6 +1,10 @@
 package prefetch
 
-import "math"
+import (
+	"encoding/json"
+	"math"
+	"strings"
+)
 
 // Session follows Silo's native /api/v2/admin/sessions response. Identity
 // filters can name either an account or a household profile.
@@ -17,6 +21,29 @@ type Session struct {
 	IsPaused        bool    `json:"is_paused"`
 	PositionSeconds float64 `json:"position_seconds"`
 	FileDuration    *int    `json:"file_duration"`
+}
+
+func (s *Session) UnmarshalJSON(data []byte) error {
+	type sessionFields Session
+	var wire struct {
+		sessionFields
+		SeriesTitle string `json:"series_title"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	*s = Session(wire.sessionFields)
+	if title := strings.TrimSpace(wire.SeriesTitle); title != "" {
+		s.SeriesName = title
+	}
+	return nil
+}
+
+func (s Session) eligibleForPrefetch(c Config) bool {
+	return c.Enabled && c.permitsUser(s) && !s.IsPaused &&
+		(strings.EqualFold(s.MediaType, "series") || strings.EqualFold(s.MediaType, "episode")) &&
+		s.SeriesName != "" && s.SeasonNumber != nil && s.EpisodeNumber != nil &&
+		*s.SeasonNumber > 0 && *s.EpisodeNumber > 0
 }
 
 // Silo reports position and file duration in seconds. This is playback

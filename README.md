@@ -52,7 +52,7 @@ URLs must be absolute HTTP(S) URLs without embedded credentials, query strings, 
 
 ## Behavior
 
-Prefetch responds to Silo's playback-session updates. Allow time for Silo to report playback progress before checking the result.
+Prefetch responds to Silo's playback-session events. While an eligible episode is below the threshold, Prefetch rechecks playback progress every 10 seconds on Silo builds that send lifecycle events.
 
 The plugin discovers its own Silo server automatically, so there is no Silo URL to configure. It uses Silo's v2 API and needs an administrator API key to read active sessions.
 
@@ -87,7 +87,7 @@ Only the discovered local Silo API and the selected backend receive requests. Th
 
 Connection checks only read services; they do not change monitoring or request searches. See [TESTING.md](TESTING.md) for automated and live verification details.
 
-If status stays **Waiting for playback**, confirm your Silo build supports plugin event consumers and publishes these session events. A 401/403 means the API key/account permissions need checking; use an administrator-owned key with empty scopes. A discovery failure means the host broker or internal URL information is unavailable. A Silo 404 can indicate a build predating the native v2 endpoint. **Series not found** requires aligning Silo's title with a Sonarr title/alternate title.
+If status stays **Waiting for playback**, confirm your Silo build supports plugin event consumers and publishes playback-session events. A 401/403 means the API key/account permissions need checking; use an administrator-owned key with empty scopes. A discovery failure means the host broker or internal URL information is unavailable. A Silo 404 can indicate a build predating the native v2 endpoint. **Series not found** requires aligning Silo's title with a title or alternate title in the selected backend.
 
 ## Build and test
 

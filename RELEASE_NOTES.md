@@ -1,7 +1,7 @@
-## Prefetch 0.3.0
+## Prefetch 0.3.1
 
-- **Search the entire next season when at the finale.** Choose this mode in Prefetch settings to submit a native season search through Sonarr or HolyArrs. For example, if S01E08 is the finale, reaching the configured playback threshold on that episode searches season 2 when it is known and has missing episodes. Prefetch status shows the season searched.
-- **Keep X episodes ahead.** This is the default mode. Existing installations use their saved episode count and playback threshold. The episode count appears when this mode is selected.
-- **HolyArrs support.** Enable **Use HolyArrs** and enter the native base URL and a library manager API key with read and write scopes. Prefetch uses the HolyArrs 1.4.26 native API and can fill missing copies across Versions, such as HD and 4K.
+### Bug fixes
 
-Both modes use the configured minimum playback progress, which defaults to **10%**. Run **Prefetch status → Test connections** after changing backends.
+- Fix Prefetch staying on **Waiting for playback** on Silo 0.24.2 by handling Silo's playback lifecycle events.
+- Fix episodes being skipped when Silo returns the show name as `series_title`. Prefetch also accepts `series_name` from older Silo builds.
+- Recheck eligible playback every 10 seconds while it is below the configured threshold. Reaching the threshold can now trigger a search during uninterrupted playback.

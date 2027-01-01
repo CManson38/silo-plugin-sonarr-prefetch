@@ -1,6 +1,6 @@
 {
   "plugin_id": "community.requests.prefetch",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "checksum": "__CHECKSUM__",
   "silo_api_version": "v1",
   "supported_platforms": [
@@ -24,6 +24,10 @@
       "display_name": "Episode Prefetch",
       "description": "Prefetch upcoming TV episodes when Silo playback sessions change.",
       "subscriptions": [
+        "session.started",
+        "session.paused",
+        "session.resumed",
+        "session.stopped",
         "playback_sessions_changed",
         "sessions.replaced"
       ]
